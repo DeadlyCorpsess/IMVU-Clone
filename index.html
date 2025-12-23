@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>IMVU Clone - AHK Battle Edition (Fixed Scroll)</title>
+    <style>
+        /* GLOBAL RESET */
+        body { margin: 0; overflow: hidden; background-color: #111; font-family: 'Arial', sans-serif; color: white; }
+        button { cursor: pointer; } input { outline: none; }
+
+        /* UI OVERLAYS */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; }
+        #imvu-chat-panel { pointer-events: auto; width: 100%; background-color: rgba(0, 0, 0, 0.8); display: flex; flex-direction: column; border-top: 2px solid #333; transition: height 0.3s; }
+        #exit-btn { pointer-events: auto; position: absolute; top: 10px; right: 10px; background: #d32f2f; color: white; border: 1px solid #fff; padding: 5px 10px; font-weight: bold; font-size: 12px; z-index: 200; }
+
+        /* --- BATTLE HUD --- */
+        #battle-hud {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            width: 450px; background: rgba(0,0,0,0.9); border: 2px solid #ffd700;
+            border-radius: 8px; padding: 10px; z-index: 200; pointer-events: auto;
+            text-align: center; display: none; /* Hidden until room entry */
+            box-shadow: 0 0 15px rgba(255, 215, 0, 0.3);
+        }
+        .hud-title { color: #ffd700; font-weight: bold; font-size: 14px; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; }
+        .score-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-family: monospace; font-size: 14px; }
+        .score-box { width: 45%; background: #222; padding: 5px; border: 1px solid #444; border-radius: 4px; }
+        .score-val { font-size: 24px; font-weight: bold; color: #fff; }
+        .mps-val { font-size: 11px; color: #aaa; }
+        
+        .control-row { margin-top: 10px; border-top: 1px solid #333; padding-top: 5px; color: #888; font-size: 11px; }
+
+        /* --- 3D CHAT BUBBLES --- */
+        .chat-bubble {
+            position: absolute;
+            background: white;
+            color: black;
+            padding: 4px 8px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: bold;
+            font-family: 'Verdana', sans-serif;
+            border: 1px solid #000;
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.3);
+            pointer-events: none; 
+            white-space: nowrap;
+            z-index: 5; 
+            animation: floatUp 1.5s forwards; 
+            opacity: 0.9;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            50% { opacity: 0.9; }
+            100% { transform: translateY(-100px) scale(0.8); opacity: 0; }
+        }
+
+        /* --- REQUEST POPUP --- */
+        #request-popup {
+            display: none; position: absolute; top: 20%; left: 50%; transform: translate(-50%, -50%);
+            width: 300px; background: rgba(0, 0, 0, 0.9); border: 2px solid #ffd700; border-radius: 8px;
+            padding: 15px; text-align: center; z-index: 200; pointer-events: auto;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+        }
+        .req-title { color: #ffd700; font-weight: bold; margin-bottom: 10px; font-size: 14px; }
+        .req-text { color: #ddd; font-size: 13px; margin-bottom: 15px; }
+        .req-btn-group { display: flex; justify-content: center; gap: 10px; }
+        .req-btn { padding: 5px 15px; border: none; font-weight: bold; border-radius: 3px; cursor: pointer; }
+        .btn-accept { background: #4caf50; color: white; }
+        .btn-deny { background: #f44336; color: white; }
+
+        /* --- FRIENDS LIST --- */
+        #friends-window {
+            display: none; position: absolute; top: 50px; right: 20px; width: 260px;
+            background-color: rgba(30, 30, 30, 0.95); border: 1px solid #555; border-radius: 4px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.8); font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #ddd;
+            pointer-events: auto; z-index: 160;
+        }
+        .friends-header-tabs { display: flex; background: #222; border-bottom: 1px solid #444; cursor: move; }
+        .friend-tab { padding: 8px 10px; cursor: pointer; color: #aaa; font-weight: bold; border-right: 1px solid #333; }
+        .friend-tab:hover, .friend-tab.active { color: #fff; background: #333; }
+        .close-friends { margin-left: auto; padding: 8px 10px; cursor: pointer; }
+        .close-friends:hover { color: red; }
+        .friends-content { height: 300px; overflow-y: auto; background: #1a1a1a; padding: 0; }
+        .friends-content::-webkit-scrollbar { width: 6px; }
+        .friends-content::-webkit-scrollbar-track { background: #111; }
+        .friends-content::-webkit-scrollbar-thumb { background: #444; }
+        .friend-section-title { background: linear-gradient(to bottom, #444, #222); padding: 5px 8px; font-weight: bold; color: #fff; border-top: 1px solid #555; border-bottom: 1px solid #000; text-shadow: 1px 1px 0 #000; }
+        .friend-item { display: flex; align-items: center; padding: 5px 8px; border-bottom: 1px solid #2a2a2a; cursor: pointer; }
+        .friend-item:hover { background-color: #333; }
+        .friend-pic { width: 30px; height: 30px; background-color: #555; margin-right: 8px; border: 1px solid #777; background-size: cover; }
+        .friend-info { flex-grow: 1; }
+        .friend-name { font-weight: bold; color: #eee; font-size: 13px; }
+        .friend-location { color: #3399ff; font-size: 11px; text-decoration: underline; }
+        
+        /* --- AVATAR MENU --- */
+        #avatar-menu {
+            display: none; position: absolute; width: 200px;
+            background-color: rgba(0, 0, 0, 0.9); border: 1px solid #555;
+            border-radius: 5px; box-shadow: 0 0 15px rgba(0,0,0,0.8);
+            font-family: 'Segoe UI', sans-serif; font-size: 13px;
+            z-index: 150; pointer-events: auto; color: #ddd;
+        }
+        .menu-header { background-color: #111; padding: 6px 10px; display: flex; align-items: center; border-bottom: 1px solid #444; font-weight: bold; font-size: 14px; cursor: move; user-select: none; }
+        .star-icon { color: #d4af37; margin-right: 5px; font-size: 16px; display: none; } 
+        .close-menu { margin-left: auto; cursor: pointer; color: #888; font-size: 16px; }
+        .menu-instruction { color: #ffd700; padding: 5px 10px; font-size: 11px; border-bottom: 1px solid #333; }
+        .menu-icons { display: flex; padding: 8px 10px; gap: 8px; border-bottom: 1px solid #333; background: rgba(255,255,255,0.05); }
+        .menu-icon-btn { width: 24px; height: 24px; border-radius: 50%; background: #444; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 14px; color: #fff; border: 1px solid #555; }
+        .menu-section-title { padding: 5px 10px; font-weight: bold; color: #fff; display: flex; align-items: center; font-size: 12px; background: #222; }
+        .menu-section-icon { margin-right: 5px; }
+        .action-list { padding: 0; }
+        .action-item { padding: 8px 15px; cursor: pointer; color: #eee; border-bottom: 1px solid #222; transition: background 0.1s; }
+        .action-item:hover { background-color: #333; color: #fff; }
+        .mod-badge { background-color: #ff3333; color: white; font-size: 9px; padding: 1px 3px; border-radius: 3px; font-weight: bold; margin-left: 5px; vertical-align: middle; }
+        .badge-vip { background: linear-gradient(to bottom, #ffd700, #b8860b); border: 1px solid #b8860b; font-size: 9px; padding: 0 2px; color: black; font-weight: bold; margin-left: 4px;}
+
+        /* AUTH & DASHBOARD STYLES */
+        .auth-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(135deg, #1a1a1a, #000); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200; }
+        .auth-box { width: 300px; padding: 30px; background: rgba(255, 255, 255, 0.1); border: 1px solid #444; border-radius: 8px; text-align: center; }
+        .auth-input { width: 90%; padding: 10px; margin-bottom: 15px; background: #222; border: 1px solid #555; color: white; border-radius: 4px; }
+        .auth-btn { width: 100%; padding: 10px; background: linear-gradient(to bottom, #ffeb3b, #fbc02d); border: none; font-weight: bold; }
+        .link-text { margin-top: 15px; font-size: 12px; color: #aaa; cursor: pointer; text-decoration: underline; }
+        .error-msg { color: #ff5555; font-size: 12px; margin-bottom: 10px; display: none; }
+        
+        /* VIEWS CONTROL */
+        #signup-view, #dashboard-view, #room-view { display: none; }
+        #login-view { display: flex; } /* Ensure login is visible at start */
+        
+        /* DASHBOARD */
+        #dashboard-view { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle at 30% 50%, #2a2a2a, #000000); z-index: 50; }
+        #menu-area { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #button-grid { display: flex; justify-content: center; align-items: center; }
+        .dashboard-btn { width: 150px; height: 120px; background: linear-gradient(to bottom, #555, #333 50%, #222); border: 1px solid #666; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.2s; }
+        .dashboard-btn:hover { filter: brightness(1.2); transform: scale(1.05); }
+        .btn-icon { font-size: 50px; margin-bottom: 10px; color: #ddd; }
+        .btn-text { font-size: 14px; color: #eee; font-weight: bold; }
+
+        /* CHAT CSS */
+        #chat-interface-wrapper { display: block; }
+        .chat-header-bar { height: 5px; background: #000; border-bottom: 1px solid #444; }
+        #chat-history { height: 200px; overflow-y: scroll; padding: 10px; font-size: 13px; line-height: 1.5; color: white; scrollbar-width: thin; scrollbar-color: #444 #111; }
+        .chat-line { margin-bottom: 2px; font-family: 'Verdana', sans-serif; font-size: 12px; }
+        .username { color: #8FBC8F; font-weight: bold; cursor: pointer; }
+        .message-text { color: #e0e0e0; }
+        .system-msg { color: #ffd700; font-style: italic; font-weight: bold; } 
+        #input-row { display: flex; background-color: #111; padding: 4px; align-items: center; border-top: 1px solid #333; }
+        #msgInput { flex-grow: 1; background-color: #222; border: 1px solid #555; color: white; padding: 5px 8px; font-size: 12px; outline: none; }
+        #send-btn { background: linear-gradient(to bottom, #ffeb3b, #fbc02d); border: 1px solid #c49000; color: black; font-weight: bold; font-size: 12px; padding: 5px 20px; margin-left: 5px; cursor: pointer; }
+        #toolbar { height: 30px; background-color: #000; display: flex; align-items: center; border-bottom: 2px solid #b8860b; padding-left: 5px; }
+        .icon { width: 35px; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #888; cursor: pointer; user-select: none; }
+        .icon:hover { background-color: #222; }
+        .icon.active { background: linear-gradient(to bottom, #ffd700, #ffb300); color: black; }
+        
+        .focus-lock { margin-right: 10px; font-size: 10px; color: #aaa; display: flex; align-items: center; }
+        .focus-lock input { margin-right: 3px; }
+        
+        /* SCROLL NOTICE */
+        #scroll-notice {
+            position: absolute; bottom: 40px; right: 20px; background: #333; color: yellow;
+            font-size: 10px; padding: 2px 5px; display: none; z-index: 500; border: 1px solid yellow;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+</head>
+<body>
+
+    <div id="battle-hud">
+        <div class="hud-title">⚔️ AHK SPAM BATTLE ARENA ⚔️</div>
+        <div class="score-row">
+            <div class="score-box" style="border-color: #00ff00;">
+                <div style="color:#00ff00; font-size:11px;">YOU (AHK)</div>
+                <div class="score-val" id="my-score">0</div>
+                <div class="mps-val" id="my-mps">0 MPS</div>
+            </div>
+            <div class="score-box" style="border-color: #ff5555;">
+                <div style="color:#ff5555; font-size:11px;">STRANGER (BOT)</div>
+                <div class="score-val" id="stranger-score">0</div>
+                <div class="mps-val" id="stranger-mps">0 MPS</div>
+            </div>
+        </div>
+        <div class="control-row">
+            <p>1. Copy text (Ctrl+C). 2. Click Chat. 3. Run AHK (Numpad 1).</p>
+            <p style="color: cyan;">SCROLL UP chat to pause view & check history!</p>
+            <button onclick="resetBattleScores()" style="background:#333; color:#fff; border:1px solid #555; padding:2px 10px; margin-top:5px; font-size:10px;">RESET SCORES</button>
+        </div>
+    </div>
+
+    <div id="request-popup">
+        <div class="req-title">SIMULATION: GUEST_STRANGER'S SCREEN</div>
+        <div class="req-text">
+            Friend Request from <span id="req-sender-name" style="color:#fff; font-weight:bold;">User</span>.
+            <br>Accept?
+        </div>
+        <div class="req-btn-group">
+            <button class="req-btn btn-accept" onclick="acceptFriendRequest()">Accept</button>
+            <button class="req-btn btn-deny" onclick="denyFriendRequest()">Deny</button>
+        </div>
+    </div>
+
+    <div id="login-view" class="auth-container">
+        <div class="auth-box">
+            <div class="auth-title" style="font-size: 24px; color: #ffd700; font-weight: bold; margin-bottom: 20px;">IMVU Classic Login</div>
+            <div id="login-error" class="error-msg">Invalid credentials</div>
+            <input type="text" id="login-user" class="auth-input" placeholder="Username" onkeydown="checkLoginEnter(event)">
+            <input type="password" id="login-pass" class="auth-input" placeholder="Password" onkeydown="checkLoginEnter(event)">
+            <button class="auth-btn" onclick="handleLogin()">Sign In</button>
+            <div class="link-text" onclick="showSignup()">Sign Up</div>
+        </div>
+    </div>
+
+    <div id="signup-view" class="auth-container">
+        <div class="auth-box">
+            <div class="auth-title" style="font-size: 24px; color: #ffd700; font-weight: bold; margin-bottom: 20px;">Create Account</div>
+            <div id="signup-error" class="error-msg">Username taken</div>
+            <input type="text" id="signup-user" class="auth-input" placeholder="New Username">
+            <input type="password" id="signup-pass" class="auth-input" placeholder="New Password">
+            <button class="auth-btn" onclick="handleSignup()">Register</button>
+            <div class="link-text" onclick="showLogin()">Back to Login</div>
+        </div>
+    </div>
+
+    <div id="dashboard-view">
+        <div id="menu-area">
+            <div style="width: 450px; height: 60px; background: linear-gradient(to right, #500, #900); border: 1px solid #f00; margin-bottom: 20px; display: flex; align-items: center; justify-content: center; font-weight: bold; box-shadow: 0 0 10px rgba(255,0,0,0.5);">LOBBY</div>
+            <div id="button-grid">
+                <div class="dashboard-btn" onclick="enterRoom()">
+                    <div class="btn-icon">🏠💬</div>
+                    <div class="btn-text">Chat Rooms</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="room-view">
+        <div id="canvas-container" style="position: absolute; top:0; left:0; width:100%; height:100%; z-index:1;"></div>
+        
+        <div id="avatar-menu">
+            <div class="menu-header" id="menu-header-handle">
+                <span class="star-icon" id="menu-star-icon">★</span> 
+                <span id="menu-username-display">Username</span> 
+                <span class="close-menu" onclick="closeAvatarMenu()">✖</span>
+            </div>
+            <div class="menu-instruction">Select action</div>
+            <div class="menu-icons">
+                <div class="menu-icon-btn">ℹ️</div>
+                <div class="menu-icon-btn">🚩</div>
+                <div class="menu-icon-btn">🚫</div>
+            </div>
+            <div class="menu-section-title"><span class="menu-section-icon">⚡</span> Options</div>
+            <div class="action-list">
+                <div class="action-item" onclick="triggerProfile()">View Profile</div>
+                <div class="action-item" onclick="triggerFriend()">Add Friend</div>
+                <div class="action-item" id="spam-btn" onclick="triggerSpam()" style="color: #ffff00;">⚡ Toggle Stranger Bot</div>
+                <div class="action-item" id="boot-btn" onclick="triggerBoot()" style="display:none; color: #ff5555;">Boot User <span class="mod-badge">MOD</span></div>
+            </div>
+        </div>
+
+        <div id="friends-window">
+            <div class="friends-header-tabs" id="friends-drag-handle">
+                <div class="friend-tab">+ Add</div>
+                <div class="friend-tab active">👥 Friends</div>
+                <div class="friend-tab">💬 Invite</div>
+                <div class="close-friends" onclick="toggleFriendsWindow()">✖</div>
+            </div>
+            <div class="friends-content" id="friends-list-container">
+                <div class="friend-section-title" id="friend-count-header">Online Friends (0)</div>
+                <div style="padding:10px; color:#666; text-align:center;">No friends online</div>
+            </div>
+        </div>
+
+        <button id="exit-btn" onclick="exitRoom()">✖ EXIT ROOM</button>
+        <div id="ui-layer">
+            <div id="imvu-chat-panel">
+                <div class="chat-header-bar"></div>
+                <div id="chat-interface-wrapper">
+                    <div id="chat-history"></div>
+                    <div id="scroll-notice">VIEW PAUSED (Scroll down to resume)</div>
+                    <div id="input-row">
+                        <label class="focus-lock">
+                            <input type="checkbox" id="focus-lock-check" checked> Lock Focus (For AHK)
+                        </label>
+                        <input type="text" id="msgInput" placeholder="Copy text, then run AHK..." autocomplete="off">
+                        <button id="send-btn" onclick="sendMsg()">Send</button>
+                    </div>
+                </div>
+                <div id="toolbar">
+                    <div class="icon active" id="chat-icon" onclick="toggleChatWindow()">💬</div>
+                    <div class="icon" onclick="toggleFriendsWindow()">👥</div>
+                    <div class="icon">👕</div><div class="icon">🛍️</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        let currentUser = "Guest";
+        const moderators = ["Guest_Stranger"]; 
+        let friends = []; 
+
+        // --- AUTH ---
+        function showSignup() { document.getElementById('login-view').style.display='none'; document.getElementById('signup-view').style.display='flex'; }
+        function showLogin() { document.getElementById('signup-view').style.display='none'; document.getElementById('login-view').style.display='flex'; }
+        
+        function handleLogin() {
+            const u = document.getElementById('login-user').value; 
+            if(u){ 
+                currentUser = u; 
+                document.getElementById('login-view').style.display='none'; 
+                document.getElementById('dashboard-view').style.display='flex'; 
+            }
+        }
+        function handleSignup() { alert("Created! Log in now."); showLogin(); }
+        
+        function checkLoginEnter(e) {
+            if(e.key === "Enter") handleLogin();
+        }
+
+        // --- NAV & CHAT ---
+        const dashboard = document.getElementById('dashboard-view');
+        const room = document.getElementById('room-view');
+        const battleHud = document.getElementById('battle-hud');
+
+        function enterRoom() {
+            dashboard.style.display='none'; 
+            room.style.display='block'; 
+            battleHud.style.display='block'; // SHOW BATTLE HUD
+            onWindowResize();
+            
+            // SIMULATE SERVER JOIN
+            setTimeout(() => {
+                addLocalSystemMsg(`${currentUser} has joined the room.`);
+                document.getElementById('msgInput').focus();
+            }, 500);
+            
+            // Start MPS Tracking
+            setInterval(calculateMPS, 1000);
+        }
+        function exitRoom() {
+            // Stop spammers
+            clearTimeout(strangerSpamTimer);
+            isStrangerSpamming = false;
+
+            room.style.display='none'; 
+            battleHud.style.display='none';
+            dashboard.style.display='flex'; 
+        }
+
+        let isChatOpen = true;
+        function toggleChatWindow() {
+            const wrapper = document.getElementById('chat-interface-wrapper');
+            const icon = document.getElementById('chat-icon');
+            if(isChatOpen) { wrapper.style.display = 'none'; icon.classList.remove('active'); isChatOpen = false; }
+            else { wrapper.style.display = 'block'; icon.classList.add('active'); isChatOpen = true; }
+        }
+
+        const chatBox = document.getElementById('chat-history');
+        const input = document.getElementById('msgInput');
+        const focusLockCheck = document.getElementById('focus-lock-check');
+        const scrollNotice = document.getElementById('scroll-notice');
+
+        // Focus Lock Logic for AHK
+        input.addEventListener('blur', () => {
+            if(focusLockCheck.checked && room.style.display !== 'none') {
+                setTimeout(() => input.focus(), 10);
+            }
+        });
+        
+        // --- UPDATED RENDER CHAT LINE (SMART SCROLL + NO DELETE) ---
+        function renderChatLine(type, username, text) {
+            // 1. Check if user is near bottom BEFORE adding message
+            const tolerance = 20; // px
+            const isUserAtBottom = (chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight) < tolerance;
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'chat-line';
+            if (type === 'system') {
+                msgDiv.innerHTML = `<span class="system-msg">*** ${text} ***</span>`;
+            } else {
+                msgDiv.innerHTML = `<span class="username">${username}:</span> <span class="message-text">${text}</span>`;
+                createChatBubble(username, text);
+            }
+            chatBox.appendChild(msgDiv); 
+            
+            // NOTE: Removed "removeChild" code to keep history infinite as requested.
+
+            // 2. Only Scroll if user was already at bottom. 
+            // If they scrolled up to check history, don't force them down.
+            if (isUserAtBottom) {
+                chatBox.scrollTop = chatBox.scrollHeight;
+                scrollNotice.style.display = 'none';
+            } else {
+                scrollNotice.style.display = 'block'; // Show notice that view is paused
+            }
+        }
+        function addLocalSystemMsg(text) { renderChatLine('system', null, text); }
+
+        // --- BATTLE STATS LOGIC ---
+        let myTotal = 0;
+        let strangerTotal = 0;
+        let myPacketsThisSec = 0;
+        let strangerPacketsThisSec = 0;
+
+        function trackMessage(isMe) {
+            if(isMe) {
+                myTotal++;
+                myPacketsThisSec++;
+                document.getElementById('my-score').innerText = myTotal;
+            } else {
+                strangerTotal++;
+                strangerPacketsThisSec++;
+                document.getElementById('stranger-score').innerText = strangerTotal;
+            }
+        }
+
+        function calculateMPS() {
+            document.getElementById('my-mps').innerText = myPacketsThisSec + " MPS";
+            document.getElementById('stranger-mps').innerText = strangerPacketsThisSec + " MPS";
+            myPacketsThisSec = 0;
+            strangerPacketsThisSec = 0;
+        }
+
+        function resetBattleScores() {
+            myTotal = 0; strangerTotal = 0;
+            document.getElementById('my-score').innerText = "0";
+            document.getElementById('stranger-score').innerText = "0";
+        }
+
+        // --- FRIENDS LOGIC ---
+        const friendsWindow = document.getElementById('friends-window');
+        const friendsHandle = document.getElementById('friends-drag-handle');
+        const friendsContainer = document.getElementById('friends-list-container');
+        let friendsVisible = false;
+
+        function toggleFriendsWindow() {
+            friendsVisible = !friendsVisible;
+            friendsWindow.style.display = friendsVisible ? 'block' : 'none';
+        }
+
+        function updateFriendsUI() {
+            let html = `<div class="friend-section-title">Online Friends (${friends.length})</div>`;
+            friends.forEach(name => {
+                html += `
+                <div class="friend-item">
+                    <div class="friend-pic" style="background-image: url('https://via.placeholder.com/30/555/fff?text=${name.charAt(0)}')"></div>
+                    <div class="friend-info">
+                        <div class="friend-name">${name}</div>
+                        <div class="friend-location">Now at: this room</div>
+                    </div>
+                </div>`;
+            });
+            if(friends.length === 0) html += `<div style="padding:10px; color:#666; text-align:center;">No friends online</div>`;
+            friendsContainer.innerHTML = html;
+        }
+        makeDraggable(friendsWindow, friendsHandle);
+
+        // --- AVATAR MENU LOGIC ---
+        const avatarMenu = document.getElementById('avatar-menu');
+        const menuHeader = document.getElementById('menu-header-handle');
+        const menuUsernameDisplay = document.getElementById('menu-username-display');
+        const starIcon = document.getElementById('menu-star-icon');
+        const bootBtn = document.getElementById('boot-btn');
+        let currentSelectedAvatar = null; 
+        makeDraggable(avatarMenu, menuHeader);
+
+        function makeDraggable(el, handle) {
+            let isDragging = false, startX, startY, initialLeft, initialTop;
+            handle.addEventListener('mousedown', (e) => {
+                isDragging = true; startX = e.clientX; startY = e.clientY;
+                initialLeft = el.offsetLeft; initialTop = el.offsetTop;
+            });
+            document.addEventListener('mousemove', (e) => {
+                if(isDragging) { el.style.left = (initialLeft + e.clientX - startX) + 'px'; el.style.top = (initialTop + e.clientY - startY) + 'px'; }
+            });
+            document.addEventListener('mouseup', () => isDragging = false);
+        }
+
+        function closeAvatarMenu() { avatarMenu.style.display = 'none'; currentSelectedAvatar = null; }
+
+        // --- ACTION FUNCTIONS ---
+        const requestPopup = document.getElementById('request-popup');
+        const reqSenderName = document.getElementById('req-sender-name');
+        let pendingFriendName = "";
+
+        function triggerProfile() {
+            if(currentSelectedAvatar) {
+                const name = currentSelectedAvatar.userData.username;
+                addLocalSystemMsg(`Opening profile for ${name}...`);
+                closeAvatarMenu();
+            }
+        }
+
+        function triggerFriend() {
+            if(currentSelectedAvatar) {
+                const targetName = currentSelectedAvatar.userData.username;
+                if(targetName === currentUser) { addLocalSystemMsg("You cannot add yourself."); return; }
+                if(friends.includes(targetName)) { addLocalSystemMsg(`${targetName} is already your friend.`); closeAvatarMenu(); return; }
+                addLocalSystemMsg(`Friend request sent to ${targetName}.`);
+                closeAvatarMenu();
+                pendingFriendName = targetName;
+                reqSenderName.textContent = currentUser; 
+                setTimeout(() => { requestPopup.style.display = 'block'; }, 1000); 
+            }
+        }
+
+        // --- STRANGER SPAM BOT LOGIC ---
+        let isStrangerSpamming = false;
+        let strangerSpamTimer = null;
+
+        function triggerSpam() {
+            if(currentSelectedAvatar) {
+                const targetAvatar = currentSelectedAvatar;
+                const targetName = targetAvatar.userData.username;
+                
+                closeAvatarMenu();
+                
+                if (isStrangerSpamming && targetName === "Guest_Stranger") {
+                    clearTimeout(strangerSpamTimer);
+                    isStrangerSpamming = false;
+                    addLocalSystemMsg(`${targetName} stopped spamming.`);
+                } else {
+                    isStrangerSpamming = true;
+                    // Randomize Stranger Speed for Difficulty
+                    let randomSpeed = Math.floor(Math.random() * (150 - 20) + 20); // 20ms to 150ms
+                    addLocalSystemMsg(`${targetName} enters Battle Mode! Speed: ${randomSpeed}ms`);
+                    
+                    let textToSpam = "IM FASTER!";
+
+                    function strangerLoop() {
+                        if (!isStrangerSpamming || !targetAvatar || !targetAvatar.parent) {
+                            isStrangerSpamming = false; return;
+                        }
+                        // Send 3 lines (burst) - mimicking your AHK
+                        for(let i=0; i<3; i++) {
+                            renderChatLine('chat', targetName, textToSpam);
+                            trackMessage(false);
+                        }
+                        // Variable speed jitter
+                        let jitter = Math.random() * 10;
+                        strangerSpamTimer = setTimeout(strangerLoop, randomSpeed + jitter);
+                    }
+                    strangerLoop();
+                }
+            }
+        }
+
+        function acceptFriendRequest() {
+            if(pendingFriendName) {
+                friends.push(pendingFriendName);
+                updateFriendsUI();
+                addLocalSystemMsg(`${pendingFriendName} accepted your friend request.`);
+                requestPopup.style.display = 'none';
+                if(!friendsVisible) toggleFriendsWindow();
+            }
+        }
+
+        function denyFriendRequest() {
+            requestPopup.style.display = 'none';
+            addLocalSystemMsg(`${pendingFriendName} declined your friend request.`);
+        }
+
+        function triggerBoot() {
+            if (currentSelectedAvatar) {
+                if (currentSelectedAvatar === myAvatar) { alert("You cannot boot yourself!"); return; }
+                const username = currentSelectedAvatar.userData.username;
+                
+                if (isStrangerSpamming && username === "Guest_Stranger") {
+                    clearTimeout(strangerSpamTimer);
+                    isStrangerSpamming = false;
+                }
+
+                scene.remove(currentSelectedAvatar);
+                allAvatars = allAvatars.filter(a => a !== currentSelectedAvatar);
+                addLocalSystemMsg(`${username} Has Left the Chat`);
+                closeAvatarMenu();
+            }
+        }
+
+        // ==========================================
+        //       3D SCENE & BUBBLES
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000); 
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 5, 20); 
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4); scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6); 
+        dirLight.position.set(10, 20, 15); dirLight.castShadow = true; scene.add(dirLight);
+        const bulbLight = new THREE.PointLight(0xffaa00, 0.8, 40);
+        bulbLight.position.set(0, 10, 0); bulbLight.castShadow = true; scene.add(bulbLight);
+
+        // Room
+        const texLoader = new THREE.TextureLoader();
+        const woodTex = texLoader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/hardwood2_diffuse.jpg');
+        woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(4, 4);
+        const wallTex = texLoader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/brick_diffuse.jpg');
+        wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping; wallTex.repeat.set(2, 1);
+        const roomWidth=20, roomDepth=20, roomHeight=12;
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomDepth), new THREE.MeshStandardMaterial({ map: woodTex }));
+        floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomDepth), new THREE.MeshStandardMaterial({ color: 0x222222, side: THREE.DoubleSide }));
+        ceiling.rotation.x = Math.PI/2; ceiling.position.y = roomHeight; scene.add(ceiling);
+        const backWall = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomHeight), new THREE.MeshStandardMaterial({ map: wallTex, side: THREE.DoubleSide }));
+        backWall.position.set(0, roomHeight/2, -roomDepth/2); backWall.receiveShadow = true; scene.add(backWall);
+        const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(roomDepth, roomHeight), new THREE.MeshStandardMaterial({ map: wallTex, side: THREE.DoubleSide }));
+        leftWall.rotation.y = Math.PI/2; leftWall.position.set(-roomWidth/2, roomHeight/2, 0); leftWall.receiveShadow = true; scene.add(leftWall);
+        const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(roomDepth, roomHeight), new THREE.MeshStandardMaterial({ map: wallTex, side: THREE.DoubleSide }));
+        rightWall.rotation.y = -Math.PI/2; rightWall.position.set(roomWidth/2, roomHeight/2, 0); rightWall.receiveShadow = true; scene.add(rightWall);
+
+        // Couch
+        const leatherTex = texLoader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/uv_grid_opengl.jpg');
+        leatherTex.wrapS = leatherTex.wrapT = THREE.RepeatWrapping; leatherTex.repeat.set(2, 2);
+        const couchMat = new THREE.MeshStandardMaterial({ map: leatherTex, color: 0x111111, roughness: 0.4 });
+        const couchGroup = new THREE.Group();
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(8, 1.5, 3), couchMat); seat.position.y = 0.75; seat.castShadow = true; couchGroup.add(seat);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 0.5), couchMat); back.position.y = 2; back.position.z = -1.25; couchGroup.add(back);
+        const armL = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 3), couchMat); armL.position.set(-4.5, 1, 0); couchGroup.add(armL);
+        const armR = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 3), couchMat); armR.position.set(4.5, 1, 0); couchGroup.add(armR);
+        scene.add(couchGroup); couchGroup.position.set(0, 0, -5); 
+
+        // --- AVATAR CONTROL ---
+        let myAvatar = null;
+        let mixer = null;
+        let actions = {}; 
+        let activeAction = null;
+        let targetPosition = new THREE.Vector3(0, 0, 0); 
+        const clock = new THREE.Clock();
+        let originalMaterials = {}; 
+        let allAvatars = []; 
+
+        function fadeToAction(name, duration) {
+            if (!actions[name]) return;
+            const nextAction = actions[name];
+            if (activeAction !== nextAction) {
+                if (activeAction) activeAction.fadeOut(duration);
+                nextAction.reset().fadeIn(duration).play();
+                activeAction = nextAction;
+            }
+        }
+
+        const loader = new THREE.GLTFLoader();
+        
+        // 1. MY AVATAR
+        loader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/models/gltf/RobotExpressive/RobotExpressive.glb', function (gltf) {
+            myAvatar = gltf.scene;
+            myAvatar.scale.set(0.5, 0.5, 0.5); 
+            myAvatar.position.set(0, 0, 0);
+            targetPosition.copy(myAvatar.position); 
+            myAvatar.userData.username = currentUser;
+
+            myAvatar.traverse(n => { if(n.isMesh) { n.castShadow = true; originalMaterials[n.uuid] = n.material; } });
+            scene.add(myAvatar);
+            allAvatars.push(myAvatar);
+
+            mixer = new THREE.AnimationMixer(myAvatar);
+            const clips = gltf.animations;
+            const idleClip = THREE.AnimationClip.findByName(clips, 'Idle');
+            const walkClip = THREE.AnimationClip.findByName(clips, 'Walking');
+            const sitClip = THREE.AnimationClip.findByName(clips, 'Sitting');
+
+            if(idleClip) actions['Idle'] = mixer.clipAction(idleClip);
+            if(walkClip) actions['Walking'] = mixer.clipAction(walkClip);
+            if(sitClip) {
+                const sitAction = mixer.clipAction(sitClip);
+                sitAction.loop = THREE.LoopOnce; 
+                sitAction.clampWhenFinished = true;
+                actions['Sitting'] = sitAction;
+            }
+            if (actions['Idle']) { activeAction = actions['Idle']; activeAction.play(); }
+        });
+
+        // 2. STRANGER AVATAR
+        loader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/models/gltf/RobotExpressive/RobotExpressive.glb', function (gltf) {
+            const otherAvatar = gltf.scene;
+            otherAvatar.scale.set(0.5, 0.5, 0.5);
+            otherAvatar.position.set(-5, 0, 0);
+            otherAvatar.rotation.y = Math.PI / 2; 
+            otherAvatar.userData.username = "Guest_Stranger";
+
+            otherAvatar.traverse(n => { if(n.isMesh) { n.castShadow = true; originalMaterials[n.uuid] = n.material; } });
+            scene.add(otherAvatar);
+            allAvatars.push(otherAvatar);
+
+            const otherMixer = new THREE.AnimationMixer(otherAvatar);
+            const idle = THREE.AnimationClip.findByName(gltf.animations, 'Idle');
+            if(idle) otherMixer.clipAction(idle).play();
+            setInterval(() => otherMixer.update(0.016), 16);
+        });
+
+        // --- BUBBLE LOGIC ---
+        function createChatBubble(username, text) {
+            let sender = null;
+            if (username === currentUser) sender = myAvatar;
+            else sender = allAvatars.find(a => a.userData.username === username);
+
+            if (!sender) return;
+
+            const headPos = sender.position.clone().add(new THREE.Vector3(0, 2.2, 0)); 
+            headPos.project(camera);
+
+            const x = (headPos.x * .5 + .5) * window.innerWidth;
+            const y = (-(headPos.y * .5) + .5) * window.innerHeight;
+
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            bubble.innerText = text;
+            
+            const offsetX = (Math.random() - 0.5) * 60;
+            bubble.style.left = (x + offsetX) + 'px';
+            bubble.style.top = y + 'px';
+
+            document.getElementById('room-view').appendChild(bubble);
+            setTimeout(() => { bubble.remove(); }, 1500);
+        }
+
+        // --- NODES ---
+        const nodes = [];     
+        let hoveredNode = null; 
+
+        function createNodeTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.shadowBlur = 10; ctx.shadowColor = "rgba(0,0,0,0.5)";
+            ctx.beginPath(); ctx.arc(32, 32, 20, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFD700'; ctx.fill();
+            ctx.lineWidth = 3; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+            return new THREE.CanvasTexture(canvas);
+        }
+        
+        const nodeMaterial = new THREE.SpriteMaterial({ map: createNodeTexture(), color: 0xffffff, opacity: 0, transparent: true });
+
+        function createNode(x, y, z, isSitting) {
+            const sprite = new THREE.Sprite(nodeMaterial.clone()); 
+            sprite.scale.set(1.5, 1.5, 1.5);
+            sprite.position.set(x, y, z);
+            scene.add(sprite);
+
+            const hitGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            const hitMat = new THREE.MeshBasicMaterial({ visible: false, color: 0xff0000 }); 
+            const hitBox = new THREE.Mesh(hitGeo, hitMat);
+            hitBox.position.set(x, y, z);
+            
+            hitBox.userData = { targetX: x, targetY: isSitting ? 1.5 : 0, targetZ: z, isSitting: isSitting, visualSprite: sprite };
+            
+            scene.add(hitBox);
+            nodes.push(hitBox); 
+        }
+
+        createNode(-5, 0.5, 4, false);
+        createNode(5, 0.5, 4, false);
+        createNode(0, 0.5, 2, false);
+        createNode(-3, 2.2, -5, true); 
+        createNode(0, 2.2, -5, true);  
+        createNode(3, 2.2, -5, true);  
+
+        // --- INTERACTION ---
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let isHoveringAvatar = false;
+        let hoveredAvatarObj = null; 
+
+        // 1. CLICK HANDLER
+        renderer.domElement.addEventListener('pointerdown', (event) => {
+            if(room.style.display === 'none') return;
+            if(event.target.closest('#avatar-menu') || event.target.closest('#friends-window') || event.target.closest('#request-popup') || event.target.closest('#battle-hud')) return;
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+
+            for (let avatar of allAvatars) {
+                const intersects = raycaster.intersectObjects(avatar.children, true);
+                if (intersects.length > 0) {
+                    currentSelectedAvatar = avatar; 
+                    let name = avatar.userData.username || "Unknown";
+                    if(avatar === myAvatar) name = currentUser;
+                    
+                    document.getElementById('menu-username-display').textContent = name;
+
+                    if (name === currentUser || moderators.includes(name)) {
+                        document.getElementById('menu-star-icon').style.display = 'inline';
+                    } else {
+                        document.getElementById('menu-star-icon').style.display = 'none';
+                    }
+
+                    if (avatar !== myAvatar) {
+                        document.getElementById('boot-btn').style.display = 'block';
+                    } else {
+                        document.getElementById('boot-btn').style.display = 'none';
+                    }
+
+                    // Update Spam Button Text if this user is actively spamming
+                    const spamBtn = document.getElementById('spam-btn');
+                    if (isStrangerSpamming && name === "Guest_Stranger") {
+                        spamBtn.innerHTML = "🔴 Stop Spam";
+                        spamBtn.style.color = "#ff5555";
+                    } else {
+                        spamBtn.innerHTML = "⚡ Toggle Stranger Bot";
+                        spamBtn.style.color = "#ffff00";
+                    }
+
+                    avatarMenu.style.display = 'block';
+                    avatarMenu.style.left = (event.clientX + 10) + 'px';
+                    avatarMenu.style.top = (event.clientY + 10) + 'px';
+                    return; 
+                }
+            }
+
+            const intersects = raycaster.intersectObjects(nodes);
+            if (intersects.length > 0) {
+                closeAvatarMenu();
+                const clickedNode = intersects[0].object;
+                const data = clickedNode.userData;
+                if (myAvatar) {
+                    targetPosition.set(data.targetX, data.targetY, data.targetZ);
+                    if(data.isSitting) {
+                        myAvatar.rotation.y = 0; 
+                        fadeToAction('Sitting', 0.5); 
+                    } else {
+                        myAvatar.lookAt(data.targetX, data.targetY, data.targetZ);
+                        fadeToAction('Walking', 0.2); 
+                    }
+                }
+            } else {
+                closeAvatarMenu();
+            }
+        });
+
+        // 2. HOVER HANDLER
+        renderer.domElement.addEventListener('pointermove', (event) => {
+            if(room.style.display === 'none') return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            
+            let anyAvatarHit = false;
+            for(let avatar of allAvatars) {
+                const intersects = raycaster.intersectObjects(avatar.children, true);
+                if(intersects.length > 0) {
+                    anyAvatarHit = true;
+                    if(!isHoveringAvatar || hoveredAvatarObj !== avatar) {
+                        if(hoveredAvatarObj && hoveredAvatarObj !== avatar) resetMaterial(hoveredAvatarObj);
+                        isHoveringAvatar = true;
+                        hoveredAvatarObj = avatar;
+                        avatar.traverse(n => {
+                            if(n.isMesh) {
+                                n.material = new THREE.MeshStandardMaterial({
+                                    color: 0xffffff, transparent: true, opacity: 0.5, emissive: 0x444444
+                                });
+                            }
+                        });
+                        document.body.style.cursor = 'pointer';
+                    }
+                    break;
+                }
+            }
+
+            if(!anyAvatarHit && isHoveringAvatar) {
+                resetMaterial(hoveredAvatarObj);
+                isHoveringAvatar = false;
+                hoveredAvatarObj = null;
+                document.body.style.cursor = 'default';
+            }
+
+            const intersects = raycaster.intersectObjects(nodes);
+            if (hoveredNode) {
+                hoveredNode.userData.visualSprite.material.opacity = 0;
+                hoveredNode = null;
+            }
+            if (intersects.length > 0) {
+                document.body.style.cursor = 'pointer';
+                const hitBox = intersects[0].object;
+                hitBox.userData.visualSprite.material.opacity = 1; 
+                hoveredNode = hitBox;
+            } 
+            if(!anyAvatarHit && intersects.length === 0) {
+                 document.body.style.cursor = 'default';
+            }
+        });
+
+        function resetMaterial(avatar) {
+            if(!avatar) return;
+            avatar.traverse(n => {
+                if(n.isMesh && originalMaterials[n.uuid]) n.material = originalMaterials[n.uuid];
+            });
+        }
+
+        // --- ANIMATION LOOP ---
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 2, 0);
+
+        function animate() {
+            requestAnimationFrame(animate); 
+            if(room.style.display !== 'none'){ 
+                const delta = clock.getDelta();
+                if (mixer) mixer.update(delta);
+                if (myAvatar) {
+                    const dist = myAvatar.position.distanceTo(targetPosition);
+                    if (dist > 0.1) myAvatar.position.lerp(targetPosition, 0.05);
+                    else if (activeAction === actions['Walking'] && dist < 0.1) fadeToAction('Idle', 0.2);
+                }
+                controls.update(); 
+                renderer.render(scene, camera); 
+            }
+        }
+        animate();
+
+        function onWindowResize() { 
+            camera.aspect = window.innerWidth/window.innerHeight; 
+            camera.updateProjectionMatrix(); 
+            renderer.setSize(window.innerWidth, window.innerHeight); 
+        }
+        window.addEventListener('resize', onWindowResize);
+
+        // --- CHAT SEND ---
+        function sendMsg() {
+            const val = input.value;
+            if (val) { 
+                renderChatLine('chat', currentUser, val);
+                trackMessage(true); // Count towards AHK score
+                input.value = ''; 
+            }
+        }
+        input.addEventListener("keydown", (e) => { 
+            if (e.key === "Enter") {
+                sendMsg();
+            }
+        });
+    </script>
+</body>
+</html>
